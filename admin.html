@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Dashboard — SkyBridge Q&A</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="icon" href="logo.jpg" type="image/jpeg">
+</head>
+<body>
+  <div class="spinner-overlay" id="spinner"><div class="spinner"></div></div>
+
+  <!-- Navbar -->
+  <nav class="navbar">
+    <a class="navbar-brand" href="#">
+    <div class="logo-icon"><img src="logo.jpg" alt="SkyBridge Logo"></div>
+      SkyBridge Q&A
+    </a>
+    <div class="navbar-right">
+      <span class="user-badge">👑 Admin</span>
+      <span class="user-badge" id="admin-email" style="background:#fff3e0;color:#b45309;"></span>
+      <button class="btn btn-secondary btn-sm" onclick="logout()">🚪 Logout</button>
+    </div>
+  </nav>
+
+  <!-- Modal: Add/Edit Question -->
+  <div class="modal-overlay" id="questionModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="modal-title">➕ Add Question</h3>
+        <button class="modal-close" onclick="closeModal()">×</button>
+      </div>
+      <div id="modal-alert"></div>
+      <div class="form-group">
+        <label>Question Text *</label>
+        <textarea id="q-text" placeholder="Enter your question here..."></textarea>
+      </div>
+      <div class="form-group">
+        <label>Answer Options *</label>
+        <div id="options-container"></div>
+        <button class="add-option-btn" onclick="addOptionField()">+ Add Option</button>
+      </div>
+      <input type="hidden" id="editing-id" />
+      <div style="display:flex;gap:10px;margin-top:8px;">
+        <button class="btn btn-primary" style="flex:1;justify-content:center;" onclick="saveQuestion()">💾 Save Question</button>
+        <button class="btn btn-secondary btn-sm" onclick="closeModal()">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm Delete Modal -->
+  <div class="modal-overlay" id="deleteModal">
+    <div class="modal" style="max-width:380px;text-align:center;">
+      <div style="font-size:2.5rem;margin-bottom:12px;">🗑️</div>
+      <h3 style="margin-bottom:8px;">Delete Question?</h3>
+      <p style="color:var(--text-muted);margin-bottom:24px;font-size:0.9rem;">This will permanently delete the question and cannot be undone.</p>
+      <div style="display:flex;gap:10px;justify-content:center;">
+        <button class="btn btn-danger" onclick="confirmDelete()">Delete</button>
+        <button class="btn btn-secondary btn-sm" onclick="document.getElementById('deleteModal').classList.remove('active')">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="main-container">
+    <!-- Stats -->
+    <div class="stats-grid" id="stats-grid">
+      <div class="stat-card"><div class="stat-number" id="stat-questions">—</div><div class="stat-label">Total Questions</div></div>
+      <div class="stat-card"><div class="stat-number" id="stat-answers">—</div><div class="stat-label">Total Answers</div></div>
+      <div class="stat-card"><div class="stat-number" id="stat-users">—</div><div class="stat-label">Registered Users</div></div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('questions')">📋 Questions</button>
+      <button class="tab-btn" onclick="switchTab('answers')">📊 Answers</button>
+    </div>
+
+    <!-- Questions Tab -->
+    <div id="tab-questions">
+      <div class="card">
+        <div class="card-header">
+          <h2>📋 Manage Questions</h2>
+          <button class="btn btn-primary btn-sm" onclick="openAddModal()">➕ Add Question</button>
+        </div>
+        <div id="alert-q"></div>
+        <div id="questions-list"><div class="empty-state"><div class="empty-icon">⏳</div><p>Loading questions...</p></div></div>
+      </div>
+    </div>
+
+    <!-- Answers Tab -->
+    <div id="tab-answers" style="display:none;">
+      <div class="card">
+        <div class="card-header">
+          <h2>📊 All Submitted Answers</h2>
+        </div>
+        <div id="alert-a"></div>
+        <div class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Question</th>
+                <th>User Email</th>
+                <th>Selected Answer</th>
+                <th>Submitted At</th>
+              </tr>
+            </thead>
+            <tbody id="answers-tbody">
+              <tr><td colspan="5" style="text-align:center;padding:32px;color:var(--text-muted);">Loading answers...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="app.js"></script>
+  <script>
+    let allQuestions = [];
+    let allAnswers = [];
+    let deletingId = null;
+    let currentAdmin = null;
+
+    // Auth guard
+    requireAuth('admin').then(user => {
+      currentAdmin = user;
+      document.getElementById('admin-email').textContent = user.email;
+      loadAll();
+    });
+
+    function loadAll() {
+      loadQuestions();
+      loadAnswers();
+      loadStats();
+    }
+
+    // ===== QUESTIONS =====
+    function loadQuestions() {
+      db.collection('questions').orderBy('createdAt', 'desc').onSnapshot(snapshot => {
+        allQuestions = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+        renderQuestions();
+        document.getElementById('stat-questions').textContent = allQuestions.length;
+      });
+    }
+
+    function renderQuestions() {
+      const container = document.getElementById('questions-list');
+      if (!allQuestions.length) {
+        container.innerHTML = `<div class="empty-state"><div class="empty-icon">❓</div><h3>No questions yet</h3><p>Add your first question using the button above.</p></div>`;
+        return;
+      }
+      container.innerHTML = allQuestions.map((q, i) => `
+        <div class="admin-question-item">
+          <div>
+            <div class="admin-question-text">Q${i+1}. ${q.text}</div>
+            <div class="admin-question-meta">${(q.options||[]).length} options · Added ${formatDate(q.createdAt)}</div>
+          </div>
+          <div class="admin-question-actions">
+            <button class="btn btn-secondary btn-sm" onclick="openEditModal('${q.id}')">✏️ Edit</button>
+            <button class="btn btn-danger btn-sm" onclick="openDeleteModal('${q.id}')">🗑️</button>
+          </div>
+        </div>`).join('');
+    }
+
+    // ===== ANSWERS =====
+    function loadAnswers() {
+      db.collection('answers').orderBy('submittedAt', 'desc').onSnapshot(snapshot => {
+        allAnswers = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+        renderAnswers();
+        document.getElementById('stat-answers').textContent = allAnswers.length;
+      });
+    }
+
+    function renderAnswers() {
+      const tbody = document.getElementById('answers-tbody');
+      if (!allAnswers.length) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:32px;color:var(--text-muted);">No answers submitted yet.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = allAnswers.map((a, i) => {
+        const q = allQuestions.find(q => q.id === a.questionId);
+        const qText = q ? q.text : a.questionId;
+        const optLabel = (q && q.options && a.selectedOption !== undefined)
+          ? `${OPTION_LABELS[a.selectedOption]}. ${q.options[a.selectedOption]}`
+          : `Option ${a.selectedOption + 1}`;
+        return `<tr>
+          <td>${i+1}</td>
+          <td style="max-width:220px;">${qText}</td>
+          <td>${a.userEmail}</td>
+          <td><span style="font-weight:600;color:var(--primary);">${optLabel}</span></td>
+          <td>${formatDate(a.submittedAt)}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    // ===== STATS =====
+    async function loadStats() {
+      db.collection('users').onSnapshot(s => {
+        document.getElementById('stat-users').textContent = s.size;
+      });
+    }
+
+    // ===== TABS =====
+    function switchTab(tab) {
+      document.getElementById('tab-questions').style.display = tab === 'questions' ? '' : 'none';
+      document.getElementById('tab-answers').style.display = tab === 'answers' ? '' : 'none';
+      document.querySelectorAll('.tab-btn').forEach((btn, i) => {
+        btn.classList.toggle('active', (i === 0 && tab === 'questions') || (i === 1 && tab === 'answers'));
+      });
+    }
+
+    // ===== MODAL =====
+    function openAddModal() {
+      document.getElementById('modal-title').textContent = '➕ Add Question';
+      document.getElementById('q-text').value = '';
+      document.getElementById('editing-id').value = '';
+      document.getElementById('modal-alert').innerHTML = '';
+      initOptionFields(['', '', '']);
+      document.getElementById('questionModal').classList.add('active');
+    }
+
+    function openEditModal(id) {
+      const q = allQuestions.find(q => q.id === id);
+      if (!q) return;
+      document.getElementById('modal-title').textContent = '✏️ Edit Question';
+      document.getElementById('q-text').value = q.text;
+      document.getElementById('editing-id').value = id;
+      document.getElementById('modal-alert').innerHTML = '';
+      initOptionFields(q.options || ['', '']);
+      document.getElementById('questionModal').classList.add('active');
+    }
+
+    function closeModal() {
+      document.getElementById('questionModal').classList.remove('active');
+    }
+
+    function initOptionFields(options) {
+      const container = document.getElementById('options-container');
+      container.innerHTML = '';
+      options.forEach((opt, i) => addOptionField(opt));
+    }
+
+    function addOptionField(value = '') {
+      const container = document.getElementById('options-container');
+      const count = container.children.length;
+      if (count >= 5) { showAlert('modal-alert', 'Maximum 5 options allowed.', 'info'); return; }
+      const row = document.createElement('div');
+      row.className = 'option-input-row';
+      row.innerHTML = `
+        <span class="option-label">${OPTION_LABELS[count]}.</span>
+        <input type="text" class="option-input" placeholder="Option ${OPTION_LABELS[count]}" value="${value}" style="flex:1;padding:9px 12px;border:2px solid var(--border);border-radius:8px;font-size:0.93rem;" />
+        ${count > 1 ? `<button onclick="this.parentElement.remove()" style="background:none;border:none;color:var(--error);font-size:1.2rem;cursor:pointer;padding:4px;">×</button>` : ''}
+      `;
+      container.appendChild(row);
+    }
+
+    async function saveQuestion() {
+      const text = document.getElementById('q-text').value.trim();
+      const optionInputs = document.querySelectorAll('.option-input');
+      const options = Array.from(optionInputs).map(i => i.value.trim()).filter(Boolean);
+
+      if (!text) { showAlert('modal-alert', 'Please enter a question.', 'error'); return; }
+      if (options.length < 2) { showAlert('modal-alert', 'Please add at least 2 options.', 'error'); return; }
+
+      const editingId = document.getElementById('editing-id').value;
+      showSpinner();
+
+      try {
+        const data = {
+          text,
+          options,
+          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+        };
+        if (editingId) {
+          await db.collection('questions').doc(editingId).update(data);
+          showAlert('alert-q', 'Question updated successfully!', 'success');
+        } else {
+          data.createdAt = firebase.firestore.FieldValue.serverTimestamp();
+          await db.collection('questions').add(data);
+          showAlert('alert-q', 'Question added successfully!', 'success');
+        }
+        closeModal();
+      } catch (e) {
+        showAlert('modal-alert', 'Error: ' + e.message, 'error');
+      }
+      hideSpinner();
+    }
+
+    // ===== DELETE =====
+    function openDeleteModal(id) {
+      deletingId = id;
+      document.getElementById('deleteModal').classList.add('active');
+    }
+
+    async function confirmDelete() {
+      if (!deletingId) return;
+      document.getElementById('deleteModal').classList.remove('active');
+      showSpinner();
+      try {
+        await db.collection('questions').doc(deletingId).delete();
+        showAlert('alert-q', 'Question deleted.', 'success');
+      } catch (e) {
+        showAlert('alert-q', 'Error deleting: ' + e.message, 'error');
+      }
+      deletingId = null;
+      hideSpinner();
+    }
+  </script>
+</body>
+</html>

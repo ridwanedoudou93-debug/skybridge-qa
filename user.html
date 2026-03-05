@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Quiz — SkyBridge Q&A</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="icon" href="logo.jpg" type="image/jpeg">
+</head>
+<body>
+  <div class="spinner-overlay" id="spinner"><div class="spinner"></div></div>
+
+  <!-- Navbar -->
+  <nav class="navbar">
+    <a class="navbar-brand" href="#">
+        <div class="logo-icon">
+  <img src="logo.jpg" alt="Logo">
+</div>
+      SkyBridge Q&A
+    </a>
+    <div class="navbar-right">
+      <span class="user-badge" id="user-email"></span>
+      <button class="btn btn-secondary btn-sm" onclick="logout()">🚪 Logout</button>
+    </div>
+  </nav>
+
+  <div class="main-container">
+    <div class="page-header">
+      <h1>📋 Your Quiz</h1>
+      <p id="progress-text">Loading questions...</p>
+      <div class="progress-bar" style="margin-top:10px;">
+        <div class="progress-fill" id="progress-fill" style="width:0%"></div>
+      </div>
+    </div>
+
+    <div id="alert-main"></div>
+    <div id="questions-container"></div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="app.js"></script>
+  <script>
+    let currentUser = null;
+    let questions = [];
+    let userAnswers = {};  // questionId -> answer doc
+
+    requireAuth('user').then(user => {
+      currentUser = user;
+      document.getElementById('user-email').textContent = user.email;
+      loadQuestions();
+    });
+
+    async function loadQuestions() {
+      showSpinner();
+      try {
+        // Load user's existing answers
+        const ansSnap = await db.collection('answers')
+          .where('userId', '==', currentUser.uid).get();
+        ansSnap.docs.forEach(d => {
+          userAnswers[d.data().questionId] = d.data();
+        });
+
+        // Load questions
+        db.collection('questions').orderBy('createdAt', 'asc').onSnapshot(snapshot => {
+          questions = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+          renderQuestions();
+          hideSpinner();
+        });
+      } catch (e) {
+        hideSpinner();
+        showAlert('alert-main', 'Error loading questions: ' + e.message, 'error');
+      }
+    }
+
+    function renderQuestions() {
+      const container = document.getElementById('questions-container');
+      const answered = Object.keys(userAnswers).length;
+      const total = questions.length;
+
+      // Update progress
+      document.getElementById('progress-text').textContent =
+        total ? `${answered} of ${total} questions answered` : 'No questions available yet.';
+      const pct = total ? Math.round((answered / total) * 100) : 0;
+      document.getElementById('progress-fill').style.width = pct + '%';
+
+      if (!total) {
+        container.innerHTML = `<div class="empty-state"><div class="empty-icon">📭</div><h3>No questions yet</h3><p>Check back soon — your admin will add questions shortly.</p></div>`;
+        return;
+      }
+
+      container.innerHTML = questions.map((q, i) => {
+        const isAnswered = !!userAnswers[q.id];
+        const selectedOpt = isAnswered ? userAnswers[q.id].selectedOption : null;
+
+        const optionsHTML = (q.options || []).map((opt, j) => {
+          let cls = 'option-item';
+          if (isAnswered) cls += ' disabled';
+          if (isAnswered && j === selectedOpt) cls += ' correct';
+          return `
+            <li class="${cls}" ${!isAnswered ? `onclick="selectOption(this, '${q.id}', ${j})"` : ''}>
+              <input type="radio" name="q_${q.id}" value="${j}"
+                ${isAnswered && j === selectedOpt ? 'checked' : ''}
+                ${isAnswered ? 'disabled' : ''} />
+              <span><strong>${OPTION_LABELS[j]}.</strong> ${opt}</span>
+            </li>`;
+        }).join('');
+
+        return `
+          <div class="question-card ${isAnswered ? 'answered' : ''}" id="qcard_${q.id}">
+            <span class="question-number">Question ${i + 1}</span>
+            <div class="question-text">${q.text}</div>
+            <ul class="options-list">${optionsHTML}</ul>
+            ${isAnswered
+              ? `<div class="answered-badge">✅ Answered — Your choice: <strong>${OPTION_LABELS[selectedOpt]}. ${q.options[selectedOpt]}</strong></div>`
+              : `<div style="margin-top:14px;">
+                  <button class="btn btn-primary btn-sm" id="submit_${q.id}" onclick="submitAnswer('${q.id}')" disabled>
+                    Submit Answer
+                  </button>
+                </div>`
+            }
+          </div>`;
+      }).join('');
+    }
+
+    function selectOption(el, qId, optionIndex) {
+      // Highlight selected option
+      const card = document.getElementById('qcard_' + qId);
+      card.querySelectorAll('.option-item').forEach(li => li.classList.remove('selected'));
+      el.classList.add('selected');
+      el.querySelector('input').checked = true;
+
+      // Enable submit button
+      const btn = document.getElementById('submit_' + qId);
+      if (btn) btn.disabled = false;
+      btn.setAttribute('data-selected', optionIndex);
+    }
+
+    async function submitAnswer(qId) {
+      const btn = document.getElementById('submit_' + qId);
+      const selectedOption = parseInt(btn.getAttribute('data-selected'));
+
+      if (isNaN(selectedOption)) {
+        showAlert('alert-main', 'Please select an option first.', 'error'); return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Submitting...';
+
+      try {
+        // Check if already answered
+        const existing = await db.collection('answers')
+          .where('userId', '==', currentUser.uid)
+          .where('questionId', '==', qId).get();
+
+        if (!existing.empty) {
+          showAlert('alert-main', 'You have already answered this question.', 'info');
+          return;
+        }
+
+        await db.collection('answers').add({
+          questionId: qId,
+          userId: currentUser.uid,
+          userEmail: currentUser.email,
+          selectedOption: selectedOption,
+          submittedAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+
+        // Update local state
+        userAnswers[qId] = { questionId: qId, selectedOption };
+        renderQuestions();
+        showAlert('alert-main', '✅ Answer submitted!', 'success');
+      } catch (e) {
+        btn.disabled = false;
+        btn.textContent = 'Submit Answer';
+        showAlert('alert-main', 'Error: ' + e.message, 'error');
+      }
+    }
+  </script>
+</body>
+</html>

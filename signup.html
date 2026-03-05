@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign Up — SkyBridge Q&A</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="icon" href="logo.jpg" type="image/jpeg">
+</head>
+<body>
+  <div class="spinner-overlay" id="spinner"><div class="spinner"></div></div>
+
+  <div class="auth-page">
+    <div class="auth-card">
+      <div class="auth-logo">
+        <div class="logo-circle"><img src="logo.jpg" alt="SkyBridge Logo"></div>
+        <h1>Create Account</h1>
+        <p>Join SkyBridge Q&A today</p>
+      </div>
+
+      <div id="alert-container"></div>
+
+      <div class="form-group">
+        <label for="email">Email Address</label>
+        <input type="email" id="email" placeholder="you@example.com" autocomplete="email" />
+      </div>
+
+      <div class="form-group">
+        <label for="password">Password</label>
+        <input type="password" id="password" placeholder="At least 6 characters" autocomplete="new-password" />
+      </div>
+
+      <div class="form-group">
+        <label for="confirmPassword">Confirm Password</label>
+        <input type="password" id="confirmPassword" placeholder="Repeat password" autocomplete="new-password" />
+      </div>
+
+      <button class="btn btn-primary" style="width:100%;justify-content:center;padding:13px;" onclick="handleSignup()">
+        ✨ Create Account
+      </button>
+
+      <div class="auth-link">
+        Already have an account? <a href="login.html">Log In</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="app.js"></script>
+  <script>
+    async function handleSignup() {
+      const email = document.getElementById('email').value.trim();
+      const password = document.getElementById('password').value;
+      const confirm = document.getElementById('confirmPassword').value;
+
+      if (!email || !password || !confirm) {
+        showAlert('alert-container', 'Please fill in all fields.', 'error'); return;
+      }
+      if (password.length < 6) {
+        showAlert('alert-container', 'Password must be at least 6 characters.', 'error'); return;
+      }
+      if (password !== confirm) {
+        showAlert('alert-container', 'Passwords do not match.', 'error'); return;
+      }
+
+      showSpinner();
+      try {
+        const cred = await auth.createUserWithEmailAndPassword(email, password);
+        // Save user profile to Firestore
+        await db.collection('users').doc(cred.user.uid).set({
+          email: email,
+          role: 'user',  // Default role is user
+          createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        });
+        showAlert('alert-container', 'Account created! Redirecting...', 'success');
+        setTimeout(() => { window.location.href = 'user.html'; }, 1500);
+      } catch (e) {
+        hideSpinner();
+        const msgs = {
+          'auth/email-already-in-use': 'An account with this email already exists.',
+          'auth/invalid-email': 'Invalid email address.',
+          'auth/weak-password': 'Password is too weak.'
+        };
+        showAlert('alert-container', msgs[e.code] || e.message, 'error');
+      }
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') handleSignup();
+    });
+  </script>
+</body>
+</html>

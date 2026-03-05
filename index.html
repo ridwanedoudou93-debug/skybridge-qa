@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SkyBridge Q&A</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="icon" href="logo.jpg" type="image/jpeg">
+  <style>
+    .landing {
+      min-height: 100vh;
+      background: linear-gradient(135deg, #0d1b2a 0%, #1a6fc4 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+    }
+    .landing-content { color: white; max-width: 500px; }
+    .landing-icon { font-size: 4rem; margin-bottom: 16px; }
+    .landing-content h1 { font-size: 2.4rem; font-weight: 800; margin-bottom: 12px; }
+    .landing-content h1 span { color: #7ec8ff; }
+    .landing-content p { font-size: 1.05rem; opacity: 0.85; margin-bottom: 32px; line-height: 1.7; }
+    .landing-btns { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+    .btn-white { background: white; color: var(--primary); }
+    .btn-white:hover { background: #e8f1fb; }
+    .btn-outline-white { background: transparent; color: white; border: 2px solid white; }
+    .btn-outline-white:hover { background: rgba(255,255,255,0.1); }
+  </style>
+</head>
+<body>
+  <div class="landing">
+    <div class="landing-content">
+<div class="landing-icon"><img src="logo.jpg" alt="SkyBridge Logo" style="width:200px;height:200px;border-radius:24px;object-fit:cover;display:block;margin:0 auto;"></div>      <h1>SkyBridge <span>Q&A</span></h1>
+      <p>The interactive quiz platform for SkyBridge Club members. Test your knowledge, track your progress, and bridge your future.</p>
+      <div class="landing-btns">
+        <a href="login.html" class="btn btn-white">🔑 Log In</a>
+        <a href="signup.html" class="btn btn-outline-white">✨ Sign Up</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script>
+    // Redirect if already logged in
+    firebase.auth().onAuthStateChanged(async (user) => {
+      if (user) {
+        const db = firebase.firestore();
+        const doc = await db.collection('users').doc(user.uid).get();
+        if (doc.exists) {
+          window.location.href = doc.data().role === 'admin' ? 'admin.html' : 'user.html';
+        }
+      }
+    });
+  </script>
+</body>
+</html>
